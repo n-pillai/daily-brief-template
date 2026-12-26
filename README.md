@@ -95,8 +95,8 @@ What you can change safely:
 
 - `sources` → the publications and podcasts to draw from (`core`, `subscriptions`,
   `explore_pool`, `podcasts`).
-- `trusted_sources` → for each section, the outlets its stories are allowed to come from. For
-  example, swap the outlets under `"india"` for the ones you trust.
+- `trusted_sources` → for each section, the outlets its stories come from first; other major
+  outlets fill in when a section runs thin. For example, swap the outlets under `"india"` for the ones you trust.
 - In each line under `categories`: `name` (the heading shown in the brief), `weight` (how much
   space the section gets — higher means more) and `freshness_hours` (how recent its stories must
   be).
