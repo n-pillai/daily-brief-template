@@ -136,7 +136,8 @@ A dry run does the full research and writing but sends no email, makes no audio 
 nothing to the repository. The download contains your personal sections, so don't share it.
 
 If you get a red ✗, click the run, then the failed step, and read the last few lines — they
-usually name the missing secret or the problem.
+usually name the missing secret or the problem. The log shows counts, status codes and error
+types; it leaves out your settings, such as email addresses and places.
 
 ### Step 5b — Send yourself a real one
 
@@ -206,6 +207,9 @@ If you add `CALENDAR_ICS_URL`, the brief looks for an event in your calendar tod
 days or more and has a city in its location (for example, "Trip to Paris" with location "Paris").
 It then delivers at 5am *there*. Update your calendar and the brief follows you.
 
+The run log says only whether the calendar could be read. To see which event and timezone the
+brief would pick, run `python test_schedule.py --details` on your own computer.
+
 ### The Deep Dive section (advanced, off by default)
 
 The template can also show a "Deep Dive" box with one thing to read and one thing to listen to,
@@ -258,7 +262,8 @@ config.json           your sources, sections and word budget (an example set to 
 templates/            layout for the brief
 test_quality.py       linter tests (run automatically)
 test_regressions.py   checks that sections don't bleed into or repeat each other (run automatically)
-test_schedule.py      travel-aware scheduling check — run by hand: python test_schedule.py [YYYY-MM-DD]
+test_run_log.py       checks that the run log leaves your settings out (run automatically)
+test_schedule.py      travel-aware scheduling check — run by hand: python test_schedule.py [YYYY-MM-DD] [--details]
 .github/workflows/    daily-brief.yml (the daily run), tests.yml, pii-public-scan.yml
 ```
 

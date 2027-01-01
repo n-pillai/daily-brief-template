@@ -8,6 +8,7 @@ and produces an HTML brief + MP3 file.
 import os
 import re
 import json
+import logging
 import time
 import datetime
 import zoneinfo
@@ -31,6 +32,31 @@ from brief_quality import (
     save_coverage_log,
     section_word_counts,
 )
+
+# ── Run log ────────────────────────────────────────────────────────────────
+# The run log is for counts, status codes and error types. Recipients, the
+# calendar address, locations and the delivery timezone stay out of it, so errors
+# are summarised here instead of printed in full, and library warnings are off.
+for _name in ("urllib3", "icalendar"):
+    logging.getLogger(_name).setLevel(logging.CRITICAL + 1)
+
+
+def describe_error(e: Exception) -> str:
+    """The error's type, plus the HTTP status when it has one. Never its message."""
+    status = getattr(getattr(e, "response", None), "status_code", None)
+    return type(e).__name__ + (f", HTTP {status}" if status else "")
+
+
+def describe_response(response) -> str:
+    """A failed provider call: HTTP status plus the provider's short error code, if any."""
+    try:
+        body = response.json()
+        code = body.get("name") or body.get("err_code") or ""
+    except Exception:
+        code = ""
+    known = isinstance(code, str) and re.fullmatch(r"[A-Za-z]+(_[A-Za-z]+)*", code) and len(code) <= 60
+    return f"HTTP {response.status_code}" + (f", {code}" if known else "")
+
 
 # ── Configuration ──────────────────────────────────────────────────────────
 ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
@@ -81,7 +107,7 @@ DEFAULT_TIMEZONE = os.environ.get("HOME_TIMEZONE", "").strip() or _FALLBACK_TIME
 try:
     zoneinfo.ZoneInfo(DEFAULT_TIMEZONE)
 except (zoneinfo.ZoneInfoNotFoundError, ValueError):
-    print(f"  ⚠️  HOME_TIMEZONE '{DEFAULT_TIMEZONE}' is not a known timezone — using {_FALLBACK_TIMEZONE}")
+    print(f"  ⚠️  HOME_TIMEZONE is not a known timezone name — using {_FALLBACK_TIMEZONE}")
     DEFAULT_TIMEZONE = _FALLBACK_TIMEZONE
 TARGET_LOCAL_HOUR = 5                     # Target 5:00am — GitHub Actions delays ~40min so delivery lands ~5:40–6:00am
 
@@ -244,6 +270,7 @@ def detect_travel_timezone() -> str:
         r = requests.get(CALENDAR_ICS_URL, timeout=15)
         r.raise_for_status()
         cal = ICal.from_ical(r.content)
+        print("  ✅ Calendar read")
         for component in cal.walk():
             if component.name != "VEVENT":
                 continue
@@ -267,7 +294,6 @@ def detect_travel_timezone() -> str:
                 if tz_key and tz_key not in ("UTC", DEFAULT_TIMEZONE):
                     try:
                         zoneinfo.ZoneInfo(tz_key)  # validate
-                        print(f"  🌍 Travel detected via event TZID: {tz_key}")
                         return tz_key
                     except zoneinfo.ZoneInfoNotFoundError:
                         pass
@@ -276,11 +302,10 @@ def detect_travel_timezone() -> str:
             if location:
                 tz = _location_to_timezone(location)
                 if tz != DEFAULT_TIMEZONE:
-                    print(f"  🌍 Travel detected via location '{location}': {tz}")
                     return tz
         return DEFAULT_TIMEZONE
     except Exception as e:
-        print(f"  ⚠️  Calendar check failed: {e} — defaulting to {DEFAULT_TIMEZONE}")
+        print(f"  ⚠️  Calendar check failed ({describe_error(e)}) — using the home timezone")
         return DEFAULT_TIMEZONE
 
 
@@ -344,7 +369,7 @@ def _geocode(location_name: str) -> tuple[float, float, str]:
     r.raise_for_status()
     results = r.json().get("results", [])
     if not results:
-        raise RuntimeError(f"No geocoding results for '{location_name}'")
+        raise LookupError("no geocoding results")
     result = results[0]
     return result["latitude"], result["longitude"], result.get("timezone", "auto")
 
@@ -395,7 +420,7 @@ def fetch_weather() -> list[dict]:
             })
             print(f"  ✅ {loc['label']}: {round(current['temperature_2m'])}°{TEMP_UNIT}, {_wmo_description(code)}")
         except Exception as e:
-            print(f"  ❌ Weather fetch failed for {loc['label']}: {e}")
+            print(f"  ❌ Weather fetch failed for {loc['label']} ({describe_error(e)})")
             results.append({"label": loc["label"], "location_icon": loc["icon"], "error": True})
     return results
 
@@ -1508,16 +1533,19 @@ def _split_text(text: str, max_chars: int = 1900) -> list[str]:
 
 def _tts_request(text: str) -> bytes:
     """Send a single TTS request to Deepgram and return audio bytes."""
-    response = requests.post(
-        f"https://api.deepgram.com/v1/speak?model={DEEPGRAM_VOICE}",
-        headers={
-            "Authorization": f"Token {DEEPGRAM_API_KEY}",
-            "Content-Type": "application/json",
-        },
-        json={"text": text},
-    )
+    try:
+        response = requests.post(
+            f"https://api.deepgram.com/v1/speak?model={DEEPGRAM_VOICE}",
+            headers={
+                "Authorization": f"Token {DEEPGRAM_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={"text": text},
+        )
+    except Exception as e:
+        raise RuntimeError(f"Deepgram request failed ({describe_error(e)})") from None
     if response.status_code != 200:
-        raise RuntimeError(f"Deepgram API error ({response.status_code}): {response.text[:200]}")
+        raise RuntimeError(f"Deepgram API error ({describe_response(response)})")
     return response.content
 
 
@@ -1803,24 +1831,27 @@ def send_email(email_html: str) -> None:
     if not RESEND_API_KEY or not RECIPIENT_EMAILS:
         raise RuntimeError("RESEND_API_KEY and RECIPIENT_EMAILS are required to send email")
 
-    response = requests.post(
-        "https://api.resend.com/emails",
-        headers={
-            "Authorization": f"Bearer {RESEND_API_KEY}",
-            "Content-Type": "application/json",
-        },
-        json={
-            "from": SENDER_FROM,
-            "to": RECIPIENT_EMAILS,
-            "subject": f"The Daily Brief — {DAY_NAME}, {DATE_STR}",
-            "html": email_html,
-        },
-    )
+    try:
+        response = requests.post(
+            "https://api.resend.com/emails",
+            headers={
+                "Authorization": f"Bearer {RESEND_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "from": SENDER_FROM,
+                "to": RECIPIENT_EMAILS,
+                "subject": f"The Daily Brief — {DAY_NAME}, {DATE_STR}",
+                "html": email_html,
+            },
+        )
+    except Exception as e:
+        raise RuntimeError(f"Resend request failed ({describe_error(e)})") from None
 
     if response.status_code != 200:
-        raise RuntimeError(f"Resend API error ({response.status_code}): {response.text[:200]}")
+        raise RuntimeError(f"Resend API error ({describe_response(response)})")
 
-    print(f"  ✅ Email sent to {', '.join(RECIPIENT_EMAILS)}")
+    print(f"  ✅ Email sent to {len(RECIPIENT_EMAILS)} recipient(s)")
 
 
 # ── Cleanup: delete briefs older than 7 days ──────────────────────────────
@@ -1865,10 +1896,9 @@ def main():
         target_hour = target_utc_hour_for(travel_tz)
         current_utc_hour = datetime.datetime.now(datetime.timezone.utc).hour
         if current_utc_hour < target_hour:
-            tz_label = travel_tz.replace("_", " ")
-            print(f"  ⏭  Too early — targeting UTC {target_hour:02d}:00 ({TARGET_LOCAL_HOUR}am {tz_label}). Current UTC hour: {current_utc_hour:02d}. Skipping.")
+            print(f"  ⏭  Too early for {TARGET_LOCAL_HOUR}am delivery (current UTC hour: {current_utc_hour:02d}). Skipping.")
             return
-        print(f"  ✅ Delivering — UTC {current_utc_hour:02d}:00 is on or past target UTC {target_hour:02d}:00 ({TARGET_LOCAL_HOUR}am {travel_tz.replace('_', ' ')})")
+        print(f"  ✅ Delivering — it is {TARGET_LOCAL_HOUR}am or later (current UTC hour: {current_utc_hour:02d})")
 
     # Preflight: half-configured email would only fail after the research and
     # writing were paid for -- and, since the brief is never saved, the next
