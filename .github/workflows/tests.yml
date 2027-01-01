@@ -34,3 +34,6 @@ jobs:
 
       - name: Regression detection (section bleed, cross-section dedup)
         run: python test_regressions.py
+
+      - name: Run log (counts and error types, never settings)
+        run: python test_run_log.py

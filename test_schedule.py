@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
 """
 Test script: detects travel timezone for a given date using Google Calendar ICS.
-Usage: python test_schedule.py [YYYY-MM-DD]
+Usage: python test_schedule.py [YYYY-MM-DD] [--details]
+
+Prints counts only. --details adds the events, the timezone and the delivery hour;
+it is for your own computer and is ignored on GitHub Actions.
 """
 import sys
 import datetime
+import logging
 import zoneinfo
 import requests
 from icalendar import Calendar as ICal
 import os
+
+# Errors are summarised below; the libraries' own warnings are off.
+for _name in ("urllib3", "icalendar"):
+    logging.getLogger(_name).setLevel(logging.CRITICAL + 1)
 
 # ── Config (mirrors generate_brief.py) ────────────────────────────────────
 CALENDAR_ICS_URL = os.environ.get("CALENDAR_ICS_URL", "")
@@ -53,7 +61,8 @@ def detect_travel_timezone(test_date: datetime.date) -> tuple[str, list[str]]:
     """Returns (timezone_name, list of matching event summaries)."""
     matches = []
     if not CALENDAR_ICS_URL:
-        return DEFAULT_TIMEZONE, ["⚠️  CALENDAR_ICS_URL not set"]
+        print("⚠️  CALENDAR_ICS_URL not set")
+        return DEFAULT_TIMEZONE, []
     try:
         r = requests.get(CALENDAR_ICS_URL, timeout=10)
         r.raise_for_status()
@@ -92,7 +101,9 @@ def detect_travel_timezone(test_date: datetime.date) -> tuple[str, list[str]]:
                     return tz, matches
         return DEFAULT_TIMEZONE, matches
     except Exception as e:
-        return DEFAULT_TIMEZONE, [f"⚠️  Error: {e}"]
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        print(f"⚠️  Calendar check failed ({type(e).__name__}{f', HTTP {status}' if status else ''})")
+        return DEFAULT_TIMEZONE, []
 
 
 def target_utc_hour_for(tz_name: str, target_date: datetime.date) -> int:
@@ -105,29 +116,27 @@ def target_utc_hour_for(tz_name: str, target_date: datetime.date) -> int:
 
 
 # ── Run ────────────────────────────────────────────────────────────────────
-if __name__ == "__main__":
-    test_date_str = sys.argv[1] if len(sys.argv) > 1 else str(datetime.date.today())
-    test_date = datetime.date.fromisoformat(test_date_str)
+def main(argv: list[str]) -> None:
+    details = "--details" in argv and not os.environ.get("GITHUB_ACTIONS")
+    dates = [a for a in argv if a != "--details"]
+    test_date = datetime.date.fromisoformat(dates[0]) if dates else datetime.date.today()
 
     print(f"\nSchedule check for: {test_date.strftime('%A, %B %d, %Y')}")
     print("=" * 50)
 
     tz_name, events = detect_travel_timezone(test_date)
+    print(f"\nMulti-day events on this date: {len(events)}")
+    if not details:
+        print("Run with --details on your own computer to see the events and the delivery time.\n")
+        return
+
+    for e in events:
+        print(e)
     utc_hour = target_utc_hour_for(tz_name, test_date)
-
-    local_tz = zoneinfo.ZoneInfo(tz_name)
-    local_dt = datetime.datetime.combine(test_date, datetime.time(TARGET_LOCAL_HOUR, 0), tzinfo=local_tz)
-    utc_dt = local_dt.astimezone(datetime.timezone.utc)
-
-    print(f"\nMulti-day events on this date:")
-    if events:
-        for e in events:
-            print(e)
-    else:
-        print("  (none found)")
-
-    print(f"\nResult:")
+    print("\nResult:")
     print(f"  Detected timezone : {tz_name}")
-    print(f"  Target delivery   : {TARGET_LOCAL_HOUR}:00am {tz_name.replace('_', ' ')} = UTC {utc_hour:02d}:00")
-    print(f"  Brief runs at     : {utc_dt.strftime('%H:%M')} UTC on {test_date}")
-    print()
+    print(f"  Target delivery   : {TARGET_LOCAL_HOUR}:00am {tz_name.replace('_', ' ')} = UTC {utc_hour:02d}:00\n")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
