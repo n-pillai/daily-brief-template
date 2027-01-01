@@ -179,6 +179,10 @@ automatically.
 
 ## Good to know
 
+**Made your copy before December 31, 2026?** Replace `generate_brief.py` and `test_schedule.py` with the
+current versions, which keep your personal settings out of the run log. If you have edited those
+files, copy across the changes in pull request #17 instead.
+
 ### Public or private?
 
 Each day's brief (and its audio, if you use Deepgram) is saved into your repository's `briefs/`
