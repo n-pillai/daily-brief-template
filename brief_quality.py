@@ -269,7 +269,7 @@ def load_coverage_log(path: Path) -> list[dict]:
     if not path.exists():
         return []
     try:
-        return json.loads(path.read_text()).get("entries", [])
+        return json.loads(path.read_text(encoding="utf-8")).get("entries", [])
     except (json.JSONDecodeError, AttributeError):
         return []
 
@@ -279,7 +279,7 @@ def save_coverage_log(path: Path, entries: list[dict], today: datetime.date,
     cutoff = (today - datetime.timedelta(days=retention_days)).isoformat()
     kept = [e for e in entries if e.get("date", "") >= cutoff]
     path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps({"entries": kept}, indent=2))
+    path.write_text(json.dumps({"entries": kept}, indent=2), encoding="utf-8")
 
 
 def entries_since(entries: list[dict], today: datetime.date, days: int) -> list[dict]:

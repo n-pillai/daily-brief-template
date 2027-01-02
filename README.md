@@ -213,6 +213,7 @@ It then delivers at 5am *there*. Update your calendar and the brief follows you.
 
 The run log says only whether the calendar could be read. To see which event and timezone the
 brief would pick, run `python test_schedule.py --details` on your own computer.
+On Windows, run `$env:PYTHONUTF8 = "1"` in PowerShell first, so the emoji in the output can print.
 
 ### The Deep Dive section (advanced, off by default)
 
