@@ -205,7 +205,7 @@ DATA_DIR.mkdir(exist_ok=True)
 TEMPLATE_PATH = Path("templates/brief_template.html")
 
 # ── Load config ────────────────────────────────────────────────────────────
-_config = json.loads(Path("config.json").read_text())
+_config = json.loads(Path("config.json").read_text(encoding="utf-8"))
 SOURCES = _config["sources"]
 CATEGORIES = _config["categories"]
 TRUSTED_SOURCES = SOURCES["trusted_sources"]
@@ -1285,7 +1285,7 @@ def run_regression_checks(brief_data: dict) -> dict:
         print("  ℹ️  No known_bugs.json — skipping regression checks")
         return {"date": DATE_FILE, "regressions_detected": 0, "results": []}
 
-    registry = json.loads(bugs_path.read_text())
+    registry = json.loads(bugs_path.read_text(encoding="utf-8"))
     results = []
     regressions = 0
 
@@ -1387,11 +1387,11 @@ def run_regression_checks(brief_data: dict) -> dict:
     # Persist report (dry runs leave data/ untouched)
     if not DRY_RUN:
         report_path = Path("data/regression_report.json")
-        report_path.write_text(json.dumps(report, indent=2))
+        report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
         # Update registry with any new recurrence entries
         if regressions > 0:
-            bugs_path.write_text(json.dumps(registry, indent=2))
+            bugs_path.write_text(json.dumps(registry, indent=2), encoding="utf-8")
 
     # Console output
     if regressions > 0:
@@ -1581,7 +1581,7 @@ def render_html(brief_data: dict, narration_sections: list[dict], mp3_filename: 
     """Render the HTML brief from the Jinja2 template."""
     print("📄 Rendering HTML...")
 
-    template_str = TEMPLATE_PATH.read_text()
+    template_str = TEMPLATE_PATH.read_text(encoding="utf-8")
     template = Template(template_str)
 
     # This file is COMMITTED to a public repo (it is how the MP3 gets a public URL
@@ -1607,7 +1607,7 @@ def render_html(brief_data: dict, narration_sections: list[dict], mp3_filename: 
     )
 
     html_path = OUTPUT_DIR / f"{FILE_PREFIX}daily_brief_{DATE_FILE}.html"
-    html_path.write_text(html)
+    html_path.write_text(html, encoding="utf-8")
     print(f"  ✅ HTML saved: {html_path}")
     return html_path
 
@@ -1925,7 +1925,7 @@ def main():
     raw_results = search_news()
     if DRY_RUN:
         raw_path = OUTPUT_DIR / f"{FILE_PREFIX}raw_results_{DATE_FILE}.json"
-        raw_path.write_text(json.dumps(raw_results, indent=2))
+        raw_path.write_text(json.dumps(raw_results, indent=2), encoding="utf-8")
         print(f"  🧪 Raw search results saved for inspection: {raw_path}")
 
     # Step 2: Synthesise (coverage log feeds the suppression list + corrections)
@@ -1976,7 +1976,7 @@ def main():
 
     # Save raw data for debugging
     data_path = OUTPUT_DIR / f"{FILE_PREFIX}daily_brief_{DATE_FILE}.json"
-    data_path.write_text(json.dumps(brief_data, indent=2))
+    data_path.write_text(json.dumps(brief_data, indent=2), encoding="utf-8")
     print(f"  💾 Data saved: {data_path}")
 
     # Step 2c: Regression checks (never blocks delivery)
@@ -2009,7 +2009,7 @@ def main():
     # Step 7: Send email (dry runs save a preview instead)
     if DRY_RUN:
         email_path = OUTPUT_DIR / f"{FILE_PREFIX}email_{DATE_FILE}.html"
-        email_path.write_text(email_html)
+        email_path.write_text(email_html, encoding="utf-8")
         print(f"📬 Dry run — email NOT sent; preview saved: {email_path}")
     elif not EMAIL_ENABLED:
         print("📭 Email not set up — brief saved to briefs/ only")
